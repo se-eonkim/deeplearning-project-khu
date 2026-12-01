@@ -136,6 +136,26 @@ def main():
     # ---------- 표 (마크다운) ----------
     L = ["# 실험 2 자동 생성 표", "", "`python data/analyze_e2.py`가 만든다. 손으로 고치지 않는다. 해석은 `E2_summary.md`.", "",
          "테스트 9명 2,947개, 시드 0·1·2, 학습 설정은 `train.py` 기본값 (lr 0.1, He, 은닉 100, 23 epoch, 배치 100).", ""]
+    # 0. 재현 확인과 테스트 구성
+    L += ["## 0. 재현 확인 · 테스트 구성", "",
+          "조건 ⑤는 3단계(모델 담당)와 같은 설정이라 `model/results/c5_h100_lr0.1_he_e23_s{s}.npz`와 같아야 한다.", "",
+          "| 시드 | 실험 2 test acc | 3단계 test acc | test_pred 같음 | 검증 곡선 같음 |", "|---|---|---|---|---|"]
+    for s in SEEDS:
+        ref_p = ROOT / "model" / "results" / f"c5_h100_lr0.1_he_e23_s{s}.npz"
+        if not ref_p.exists():
+            L.append(f"| {s} | {pct(runs[5, s]['test_acc'])} | (파일 없음) | - | - |")
+            continue
+        ref = np.load(ref_p)
+        L.append(f"| {s} | {pct(runs[5, s]['test_acc'])} | {pct(ref['test_acc'])} "
+                 f"| {np.array_equal(runs[5, s]['test_pred'], ref['test_pred'])} "
+                 f"| {np.allclose(runs[5, s]['val_acc'], ref['val_acc'])} |")
+    cnt = np.bincount(y_te, minlength=6)
+    L += ["", "| 테스트 | " + " | ".join(KO) + " | 정적 3종 비율 |", "|---" * 8 + "|",
+          "| 샘플 수 | " + " | ".join(str(n) for n in cnt) + f" | {cnt[3:].sum()}/{cnt.sum()} = {pct(cnt[3:].sum() / cnt.sum())}% |", ""]
+    bad_static = {c: np.mean([np.mean(np.isin(runs[c, s]["test_pred"][np.isin(y_te, [3, 4, 5])], [0, 1, 2]))
+                              for s in SEEDS]) for c in CONDS}
+    L += ["정적 3종이 움직임 3종으로 예측된 비율 (%, 시드 평균): "
+          + ", ".join(f"{COND_KO[c]} {pct(bad_static[c])}" for c in CONDS), ""]
     L += ["## 1. 조건별 정확도 (%, 평균 ± 표준편차, 시드 3개)", "",
           "| 조건 | 차원 | 테스트 | 검증 (마지막 epoch) | 시드 0 / 1 / 2 (테스트) |", "|---|---|---|---|---|"]
     for c in CONDS:
@@ -198,6 +218,18 @@ def main():
         preds = np.stack([runs[c, s]["test_pred"] for s in SEEDS])
         allw = np.all(preds != LAY, axis=0) & lay
         L.append(f"| {COND_KO[c]} | {allw.sum()} | {(allw & (subj == 10)).sum()} |")
+    L += ["", "원인(중력 방향) 분석은 `python data/check_subject10.py`."]
+
+    L += ["", "## 7. 대상자 × 행동 정확도 (%, 시드 3개 평균, 조건 ③·⑤)", "",
+          "| 조건 | 대상자 | " + " | ".join(KO) + " |", "|---" * 8 + "|"]
+    for c in (3, 5):
+        preds = np.stack([runs[c, s]["test_pred"] for s in SEEDS])
+        for p in subjects:
+            cells = []
+            for k in range(6):
+                m = (subj == p) & (y_te == k)
+                cells.append(pct(np.mean(preds[:, m] == k)) if m.any() else "-")
+            L.append(f"| {COND_KO[c]} | {p} | " + " | ".join(cells) + " |")
     (RES / "E2_tables.md").write_text("\n".join(L) + "\n", encoding="utf-8")
 
     # ---------- 그림 ----------

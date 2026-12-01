@@ -78,3 +78,42 @@
 1. 데이터와 전처리: 왜 사람 단위 분할, 왜 채널별 정규화인가
 2. **센서 비교 결과 (핵심 질문):** 예상 vs 결과, 혼동행렬
 3. 입력 공간 vs 은닉 공간
+
+---
+
+## 재현 방법 (데이터 담당 결과 전체)
+
+이 폴더의 표·그림·숫자는 모두 아래 스크립트로 다시 만들 수 있다. 결과 해석 문서는 [`results/E2_summary.md`](results/E2_summary.md).
+
+**준비 (처음 한 번)**
+1. 레포 받기: `git clone https://github.com/se-eonkim/deeplearning-project-khu.git` 후 레포 루트로 이동
+2. UCI 원본: [zip 다운로드](https://archive.ics.uci.edu/static/public/240/human+activity+recognition+using+smartphones.zip) → 풀면 안에 `UCI HAR Dataset.zip`이 또 있음 → 그것도 풀어 **레포 루트에 `UCI HAR Dataset/`** 가 오게 둔다 (`UCI HAR Dataset/train/Inertial Signals/...`). `__MACOSX`는 지운다
+3. 패키지: Python 3, `numpy`, `matplotlib` (확인한 버전: Python 3.11.9, numpy 2.4.6, matplotlib 3.10.3)
+
+**전부 한 번에** (레포 루트에서)
+```bash
+python data/reproduce.py              # 학습 15회 포함, 약 5~10분
+python data/reproduce.py --skip-train # 레포에 있는 실험 2 결과(npz)로 표·그림만 다시 만들기, 약 1분
+```
+- 학습: 레포에 실험 2 결과가 이미 있으면 임시 폴더에 다시 학습해 **같은지 비교만** 한다 (npz에 학습 시간이 들어 있어 덮어쓰면 값이 같아도 git에 바뀐 파일로 보이므로). 덮어쓰려면 `--overwrite`
+- 끝나고 `git status`에 바뀐 파일이 없으면 레포의 표·그림이 그대로 재현된 것
+Windows에서 한글이 깨지면 `PYTHONIOENCODING=utf-8`을 붙여 실행한다 (`reproduce.py`는 알아서 붙임).
+
+**하나씩**
+
+| 순서 | 명령 | 만드는 것 | 쓰는 곳 |
+|---|---|---|---|
+| 1 | `python data/data.py` | `data/cache/`, `shared/norm_stats.npz` | 모든 실험의 입력 |
+| 2 | `python data/standing_gravity.py` | 서 있을 때 중력 평균 (콘솔) | 폰 착용 방향 기준값 |
+| 3 | `python data/pca.py` | PCA 함수 확인 (콘솔) | 실험 3, 모델 5단계 |
+| 4 | `python data/plot_samples.py` | `figures/sample_signals.png` | 데이터 확인 |
+| 5 | `python data/run_e2.py` | `results/E2_c{1..5}_s{0,1,2}.npz`, `results/weights_c1_s0.npz`, `results/weights_c2_s{0,1,2}.npz` | 실험 2 학습 15회 (`model/train.py`에 `--cond`·`--seed`만 바꿔 넘김) |
+| 6 | `python data/analyze_e2.py` | `results/E2_runs.csv`, `results/E2_tables.md`, `figures/E2_confusion_*.png`, `figures/sensor_comparison.png`, `figures/E2_subjects.png`, `figures/E2_curves.png` | 실험 2 결과표·혼동행렬 |
+| 7 | `python data/check_subject10.py` | `figures/subject10_lay_gravity.png` | 대상자 10번 눕기 오분류 원인 |
+| 8 | `python data/check_body_acc_lay.py` | `figures/body_acc_lay_check.png` | 조건 ② 눕기 74.5% 원인 |
+| 9 | `python data/pca_e3.py` | `figures/pca_input_vs_hidden.png` | 실험 3 (입력 vs 은닉 공간) |
+
+**결과가 같은지 확인**
+- 학습 결과: `python data/run_e2.py --out <임시 폴더> --compare` → 15회 모두 `test_pred`, 곡선, 가중치가 `data/results/`와 같은지 출력
+- 조건 ⑤와 3단계(모델 담당) 결과가 같은지: `results/E2_tables.md` 0절
+- 같은 numpy 버전·같은 데이터면 시드가 같아 결과가 완전히 같게 나온다. 다르면 `norm_stats.npz`, UCI 폴더 위치, numpy 버전을 먼저 확인
