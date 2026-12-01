@@ -1,6 +1,6 @@
 """실험 4 분석: 은닉층 없음(선형) / 너비 / 깊이 비교 + 은닉층이 하는 일.
 
-입력 (먼저 학습이 끝나 있어야 함, 명령은 model/REPORT.md 5절):
+입력 (먼저 학습이 끝나 있어야 함, 명령은 model/REPORT_hidden_layers.md 부록 D):
   model/results/E4/E4_h{arch}_e23_s{s}.npz    확정 설정(23 epoch) 결과
   model/results/E4/E4_h{arch}_e100_s{s}.npz   100 epoch 곡선 (epoch 선택용, 테스트 없음)
   model/results/E4/E4_h{arch}_best_s{s}.npz   구성마다 3단계 규칙으로 고른 epoch 결과 (보조 비교)
