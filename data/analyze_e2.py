@@ -6,7 +6,7 @@
   data/results/E2_tables.md          자동 생성 표 (조건별 정확도, 행동별 정확도, 대상자별, 눕기 오분류, 차이 판정)
   data/figures/E2_confusion_c{k}.png 조건별 혼동행렬 (시드 3개 예측 합침, 행별 비율)
   data/figures/E2_confusion_all.png  5장 한 그림
-  data/figures/E2_accuracy.png       조건별 전체·행동별 정확도 (평균 ± 표준편차)
+  data/figures/sensor_comparison.png 조건별 전체·행동별 정확도 (평균 ± 표준편차, README 4단계 산출 이름)
   data/figures/E2_subjects.png       테스트 대상자 9명 × 조건 정확도
   data/figures/E2_curves.png         조건별 학습·검증 정확도 곡선 (점검용)
 
@@ -234,7 +234,7 @@ def main():
     ax.yaxis.grid(True, color="#e5e5e5", lw=0.6)
     ax.set_axisbelow(True)
     ax.legend(ncol=5, loc="upper center", bbox_to_anchor=(0.5, -0.1), frameon=False)
-    fig.savefig(FIG / "E2_accuracy.png")
+    fig.savefig(FIG / "sensor_comparison.png")
     plt.close(fig)
 
     # 대상자 × 조건

@@ -46,10 +46,11 @@
 | 그림 | 여기서 볼 것 |
 |---|---|
 | [`E2_confusion_all.png`](../figures/E2_confusion_all.png) (조건별 1장씩: `E2_confusion_c{1..5}.png`) | 오른쪽 아래 3×3(정적 3종) 블록이 ①②④에서는 퍼져 있고, 중력이 들어간 ③⑤에서 대각선으로 모인다. 왼쪽 위 3×3(움직임)은 gyro가 들어간 ④⑤에서 가장 깨끗하다 |
-| [`E2_accuracy.png`](../figures/E2_accuracy.png) | Sit·Stand·Lay 막대는 초록(③)·분홍(⑤)만 높고, Up 막대는 gyro가 있는 노랑(④)·분홍(⑤)이 높다 |
+| [`sensor_comparison.png`](../figures/sensor_comparison.png) | Sit·Stand·Lay 막대는 초록(③)·분홍(⑤)만 높고, Up 막대는 gyro가 있는 노랑(④)·분홍(⑤)이 높다 |
 | [`E2_subjects.png`](../figures/E2_subjects.png) | 대상자 9·10번은 모든 조건에서 낮다 (사람 차이). 2번은 ③에서만 낮고(62%) gyro가 들어간 ⑤에서 회복(84%). 나머지 6명은 ③⑤에서 88~97% |
 | [`E2_curves.png`](../figures/E2_curves.png) | 15회 모두 정상 수렴. ③⑤는 학습 97%·검증 85%로 간격이 크고(과적합), ①②④는 23 epoch에서도 아직 오르는 중 |
 | [`pca_input_vs_hidden.png`](../figures/pca_input_vs_hidden.png) | 아래 5절 |
+| [`sample_signals.png`](../figures/sample_signals.png) (데이터 확인, `python data/plot_samples.py`) | 걷기류는 세 센서 모두 출렁이고 정적 3종은 평평하다(구간 안 표준편차: 움직임 0.18~0.24g, 정적 0.008~0.011g). 정적 3종 중 눕기만 total_acc의 중력이 x가 아닌 y·z축에 실린다 → 중력이 없는 ①②④가 정적 3종을 못 가르는 이유가 원신호에서 보인다 |
 
 ## 5. 실험 3: 입력 공간 vs 은닉 공간 (`python data/pca_e3.py`)
 
