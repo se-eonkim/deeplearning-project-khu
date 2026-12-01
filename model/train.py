@@ -16,7 +16,13 @@
 결과 파일 (.npz)
   설정: cond, channels, seed, hidden_size, lr, init, epochs, batch
   곡선 (epoch별, 길이 epochs+1, 0번째는 학습 전): train_loss, train_acc, val_loss, val_acc
-  --test일 때: test_pred, test_true, test_acc
+  --test일 때: test_pred, test_true, test_acc, test_subject (테스트 대상자 번호, 12/1 추가)
+  hidden_sizes: 은닉층 크기 목록 (12/1 추가). hidden_size는 은닉층이 1개일 때 그 크기, 아니면 -1
+
+은닉층 개수 (12/1, 실험 4)
+  --hidden 100       은닉층 1개 (기존과 같음, TwoLayerNet)
+  --hidden 100,100   은닉층 2개 (MultiLayerNet)
+  --hidden 0         은닉층 없음 = 선형 softmax 회귀 (MultiLayerNet)
 """
 import argparse
 import sys
@@ -29,7 +35,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "data"))
 from data import CONDITIONS, load_signals, load_train_val  # noqa: E402
 
-from model import PARAM_KEYS, TwoLayerNet, save_model  # noqa: E402
+from model import MultiLayerNet, TwoLayerNet, param_keys, save_model  # noqa: E402
 
 # 3단계에서 확정한 공통 설정 (11/23). 바꾸면 실험 2 전체를 다시 돌려야 한다.
 #   lr 0.1 / He / hidden 100 / epochs 23 / batch 100. 근거: model/README.md 3단계 결과, figures/settings_*.png
@@ -40,7 +46,8 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--cond", type=int, default=DEFAULTS["cond"], choices=sorted(CONDITIONS), help="data.CONDITIONS 번호")
     p.add_argument("--seed", type=int, default=DEFAULTS["seed"])
-    p.add_argument("--hidden", type=int, default=DEFAULTS["hidden"])
+    p.add_argument("--hidden", type=parse_hidden, default=[DEFAULTS["hidden"]],
+                   help="은닉층 크기. 100 / 100,100 / 0(선형)")
     p.add_argument("--lr", type=float, default=DEFAULTS["lr"])
     p.add_argument("--init", default=DEFAULTS["init"], choices=["he", "std"])
     p.add_argument("--epochs", type=int, default=DEFAULTS["epochs"])
@@ -52,8 +59,25 @@ def parse_args(argv=None):
     return p.parse_args(argv)
 
 
+def parse_hidden(text):
+    """'100' -> [100], '100,100' -> [100, 100], '0' -> [] (선형)."""
+    sizes = [int(v) for v in str(text).split(",") if v.strip()]
+    return [] if sizes == [0] else sizes
+
+
+def arch_name(hidden):
+    return "x".join(map(str, hidden)) if hidden else "0"
+
+
 def run_name(a):
-    return f"c{a.cond}_h{a.hidden}_lr{a.lr:g}_{a.init}_e{a.epochs}_s{a.seed}"
+    return f"c{a.cond}_h{arch_name(a.hidden)}_lr{a.lr:g}_{a.init}_e{a.epochs}_s{a.seed}"
+
+
+def build_net(input_size, hidden, init, seed):
+    """은닉층 1개면 기존 TwoLayerNet (3단계·실험 2와 같은 코드), 아니면 MultiLayerNet."""
+    if len(hidden) == 1:
+        return TwoLayerNet(input_size=input_size, hidden_size=hidden[0], output_size=6, init=init, seed=seed)
+    return MultiLayerNet(input_size=input_size, hidden_sizes=hidden, output_size=6, init=init, seed=seed)
 
 
 def evaluate(net, x, t):
@@ -64,7 +88,8 @@ def train(a):
     channels = CONDITIONS[a.cond]
     (X_tr, y_tr, _), (X_val, y_val, _) = load_train_val(channels)
 
-    net = TwoLayerNet(input_size=X_tr.shape[1], hidden_size=a.hidden, output_size=6, init=a.init, seed=a.seed)
+    net = build_net(X_tr.shape[1], a.hidden, a.init, a.seed)
+    keys = param_keys(net)
     rng = np.random.default_rng(a.seed)  # 셔플용 (초기화와 같은 시드 값)
 
     curves = {k: [] for k in ("train_loss", "train_acc", "val_loss", "val_acc")}
@@ -82,7 +107,7 @@ def train(a):
         for start in range(0, len(order), a.batch):
             idx = order[start:start + a.batch]
             grads = net.gradient(X_tr[idx], y_tr[idx])
-            for key in PARAM_KEYS:
+            for key in keys:
                 net.params[key] -= a.lr * grads[key]
         record()
         if not np.isfinite(curves["train_loss"][-1]):
@@ -98,14 +123,16 @@ def train(a):
     print(f"[{run_name(a)}] {elapsed:.1f}s | best val acc {val_acc[best]:.4f} at epoch {best}"
           f" | final val acc {val_acc[-1]:.4f}")
 
-    result = dict(cond=a.cond, channels=np.array(channels), seed=a.seed, hidden_size=a.hidden, lr=a.lr,
+    hidden_size = a.hidden[0] if len(a.hidden) == 1 else -1
+    result = dict(cond=a.cond, channels=np.array(channels), seed=a.seed, hidden_size=hidden_size,
+                  hidden_sizes=np.array(a.hidden, dtype=int), lr=a.lr,
                   init=a.init, epochs=a.epochs, batch=a.batch, elapsed=elapsed,
                   **{k: np.array(v) for k, v in curves.items()})
 
     if a.test:
-        X_te, y_te, _ = load_signals("test", channels)
+        X_te, y_te, subj_te = load_signals("test", channels)
         pred = np.argmax(net.predict(X_te), axis=1)
-        result.update(test_pred=pred, test_true=y_te, test_acc=float(np.mean(pred == y_te)))
+        result.update(test_pred=pred, test_true=y_te, test_acc=float(np.mean(pred == y_te)), test_subject=subj_te)
         print(f"test acc {result['test_acc']:.4f}")
 
     out = Path(a.out) if a.out else ROOT / "model" / "results" / f"{run_name(a)}.npz"
@@ -114,7 +141,8 @@ def train(a):
     print(f"saved {out}")
 
     if a.save_weights:
-        save_model(a.save_weights, net, dict(channels=list(channels), hidden_size=a.hidden, lr=a.lr, cond=a.cond,
+        save_model(a.save_weights, net, dict(channels=list(channels), hidden_size=hidden_size,
+                                             hidden_sizes=list(a.hidden), lr=a.lr, cond=a.cond,
                                              init=a.init, epochs=a.epochs, batch=a.batch, seed=a.seed))
         print(f"saved weights {a.save_weights}")
     return net, result

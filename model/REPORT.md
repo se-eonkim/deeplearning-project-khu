@@ -120,3 +120,7 @@ python model/plots/plot_settings.py "c5_h100_lr0.1_he_e23_s{s}"   # 2·3절 그�
 python model/plots/plot_network.py      # 1-2절 그림
 ```
 </details>
+
+---
+
+실험 4(은닉층의 역할과 개수: 선형 모델·너비·깊이 비교)는 [`REPORT_hidden_layers.md`](REPORT_hidden_layers.md)에 따로 정리했다.

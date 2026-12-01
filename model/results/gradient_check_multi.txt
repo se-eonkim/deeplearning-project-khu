@@ -1,0 +1,29 @@
+
+[A] hidden [10, 10]: backprop vs numerical grad of -log(y)
+param      shape   max rel err  mean rel err   > tol
+W1      (20, 10)      1.30e-08      4.40e-10    0/200
+b1         (10,)      5.81e-10      2.08e-10    0/10
+W2      (10, 10)      1.74e-09      1.68e-10    0/100
+b2         (10,)      7.50e-10      2.35e-10    0/10
+W3       (10, 6)      5.90e-09      7.28e-10    0/60
+b3          (6,)      1.37e-09      7.23e-10    0/6
+=> PASS (max rel err < 1e-05 for all params)
+
+[B] hidden [] (linear): backprop vs numerical grad of -log(y)
+param      shape   max rel err  mean rel err   > tol
+W1       (20, 6)      6.77e-09      8.84e-10    0/120
+b1          (6,)      8.25e-10      5.32e-10    0/6
+=> PASS (max rel err < 1e-05 for all params)
+
+[C] MultiLayerNet([100]) vs TwoLayerNet(100), seed 0: same init True, same grads True
+
+[D] control: db deliberately doubled (bug injected), hidden [10, 10]
+param      shape   max rel err  mean rel err   > tol
+W1      (20, 10)      1.30e-08      4.40e-10    0/200
+b1         (10,)      5.00e-01      4.50e-01    9/10
+W2      (10, 10)      1.74e-09      1.68e-10    0/100
+b2         (10,)      5.00e-01      3.50e-01    7/10
+W3       (10, 6)      5.90e-09      7.28e-10    0/60
+b3          (6,)      5.00e-01      5.00e-01    6/6
+=> FAIL (max rel err < 1e-05 for all params)
+=> bug caught: only b1, b2, b3 should exceed tol
