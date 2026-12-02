@@ -151,6 +151,28 @@ X_phone = normalize_simple(simple_features(windows))
 3. 3번: 그룹 × 행동별 정확도 하락 표
 4. 4번: 정확도·혼동행렬 (원신호 ⑤, 561개와 나란히)
 
+### 폰 비교용 UCI 기준값 (12/2 추가, `data/uci_reference.py`)
+
+폰 담당의 틀린 이유 표와 모델 담당의 원인 확인(입력 조작)이 쓰는 기준값. 결과 표 [`results/uci_reference.md`](results/uci_reference.md)
+
+- 대상: UCI 30명 전체(구간 10,299개), **정규화 전 원래 단위**, 폰과 같은 6채널(`total_acc` x·y·z [g], `body_gyro` x·y·z [rad/s])
+- 값: 구간(2.56초)마다 평균·표준편차 → 행동 6 × 채널 6마다 **전체 평균, 사람별 범위(사람마다 평균 낸 값의 30명 중 최소~최대), 구간 5~95%**
+  - `total_acc` 평균 = 중력 방향(착용 방향), 표준편차 = 움직임 세기. `body_gyro` 평균 ≈ 0, 표준편차 = 회전 세기
+- 폰은 UCI 원본 없이 `results/uci_reference.npz`만 있으면 된다
+
+```python
+import sys; sys.path.insert(0, "data")
+from uci_reference import compare, print_compare, reference_value
+# windows: (N, 128, 6), 50Hz, g·rad/s, CONDITIONS[5] 순서 (phone/predict_phone.py의 windows 그대로)
+print_compare(compare(windows, "standing"))      # 행동은 0~5, "STANDING", "standing", "서기" 다 됨
+reference_value("standing", "total_acc_y", "mean")   # 기준값 하나 (dict)
+```
+
+- `compare` 결과 (채널 × 값 12줄): 폰 값(구간 평균), UCI 전체 평균, UCI 사람별 범위와 **안/밖**, UCI 같은 행동 구간 중 **백분위**, 폰 구간 중 UCI 5~95% 안 비율. 참고로 중력 방향이 가장 가까운 UCI 행동도 돌려준다
+- 단위가 m/s²이거나 채널 순서가 틀려 중력 크기가 1g에서 멀면 에러로 막는다
+- 확인 (`python data/uci_reference.py`): 서기 중력 평균 학습 21명 x +1.00, y −0.16, z −0.03 g(`standing_gravity.py`와 같음), 30명 전체 +1.00, −0.17, −0.02 g / `simple_features`의 mean·std와 같은 값 / UCI 대상자 2번 서기를 폰처럼 넣으면 12개 모두 사람 범위 안, 가장 가까운 중력 = 서기 / m/s² 입력은 에러
+- 폰 기록으로 돌려 봄 (12/2, `phone/`의 ZIP 3개를 `predict_phone.py`와 같은 방식으로 구간화): 서기 기록(`HAR 2026-11-30 16-55-02.zip`)의 값이 `docs/남은일_1201.md` 참고값(중력 y +0.02, z +0.07 g, gyro x 흔들림 0.008)과 같음. 이 기록은 **중력 y가 UCI 서기 사람 범위(−0.35 ~ +0.01) 밖이고 중력 방향이 UCI 서기(0.21g)보다 앉기(0.14g)에 더 가깝다** → 서기가 앉기로 예측되는 이유 후보. 흔들림(std)은 total_acc x·y, gyro x·z가 UCI 사람 범위보다 작다(폰 구간 중 UCI 5~95% 안 0~75%) → 필터·기종 차이 후보 (데이터 3번 필터 점검에서 확인). 해석·표는 폰 담당 이유 표에서 정리
+
 ## 3단계. 실험 2: 센서 비교 ★ 핵심
 
 **설계:** 결과를 보기 전에 [레포 README 6절](../README.md#6-실험)의 예상표를 팀과 확정한다. 배경 자료는 [Shoaib 2014](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC4118351/)(센서 단독·조합 비교)와 [Chevalier 결과](https://github.com/guillaume-chevalier/LSTM-Human-Activity-Recognition)(앉기↔서기, 걷기 3종 사이에서 혼동).
@@ -190,6 +212,7 @@ X_phone = normalize_simple(simple_features(windows))
 | 1-1 | 가공 특징 561개 로더 `load_features` (특징별 정규화, 같은 검증 분할), 중요도 `select_features` | 모델 |
 | 1-2 | 센서 그룹별 특징 번호 `feature_condition_idx`·`feature_group_idx` | 모델 |
 | 1-3 | 직접 만든 간단한 특징 `simple_features`·`normalize_simple`, 통계 `results/simple_feature_stats.npz` | 모델, 폰 |
+| 1-4 | 폰 비교용 UCI 기준값 `results/uci_reference.npz`·`.md`, 비교 함수 `uci_reference.compare` | 폰, 모델 |
 | 2 | PCA 함수 (`fit`/`transform`) | 모델 |
 | 3 | 결과표, 그림, 발표 자료 | 팀 |
 
@@ -235,6 +258,7 @@ Windows에서 한글이 깨지면 `PYTHONIOENCODING=utf-8`을 붙여 실행한�
 | 9 | `python data/pca_e3.py` | `figures/pca_input_vs_hidden.png` | 실험 3 (입력 vs 은닉 공간) |
 | 10 | `python data/feature_importance.py` | `results/feature_ranking.csv`, `results/feature_importance.md`, `figures/feature_importance.png` | 가공 특징 중요도·선택 (모델 없이) |
 | 11 | `python data/simple_features.py` | `results/simple_feature_stats.npz` (+ 확인 출력) | 직접 만든 간단한 특징 42개 (가공 특징 실험 4번, 폰에도 적용) |
+| 12 | `python data/uci_reference.py` | `results/uci_reference.npz`, `results/uci_reference.md` (+ 확인 출력) | 폰 비교용 UCI 기준값·비교 함수 |
 
 **결과가 같은지 확인**
 - 학습 결과: `python data/run_e2.py --out <임시 폴더> --compare` → 15회 모두 `test_pred`, 곡선, 가중치가 `data/results/`와 같은지 출력
