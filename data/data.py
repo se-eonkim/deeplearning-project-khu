@@ -174,6 +174,130 @@ def unflatten(x, n_channels):
     return x.reshape(*x.shape[:-1], T, n_channels)
 
 
+# ---------------------------------------------------------------------------
+# 가공 특징 561개 (12/2 추가, 원신호 모델과 비교하는 조건용)
+#   X_train.txt / X_test.txt: UCI가 원신호에서 미리 계산한 특징 (평균, 표준편차, FFT 에너지 등).
+#   UCI가 이미 [-1, 1]로 맞춰 두었지만, 원신호와 같은 원칙으로 학습 16명(VAL_SUBJECTS 제외)의
+#   특징별 평균·표준편차로 다시 정규화한다 (norm=True). 통계는 매번 같은 값으로 계산되므로 따로 저장하지 않는다.
+#   features.txt에는 이름이 겹치는 특징이 있어(예: fBodyAcc-bandsEnergy()-1,8 3번) 이름은 "번호 이름"으로 쓴다.
+# ---------------------------------------------------------------------------
+N_FEATURES = 561
+
+
+def _load_feature_split(split):
+    """561 특징 전체를 (N, 561)로 읽는다. 처음 한 번만 txt를 읽고 cache/에 저장."""
+    if split not in ("train", "test"):
+        raise ValueError(f"split은 'train' 또는 'test': {split!r}")
+    cache = CACHE_DIR / f"uci_features_{split}.npz"
+    if cache.exists():
+        d = np.load(cache)
+        return d["X"], d["y"], d["subject"]
+
+    X = np.loadtxt(DATA_DIR / split / f"X_{split}.txt", dtype=np.float32)
+    y = np.loadtxt(DATA_DIR / split / f"y_{split}.txt", dtype=np.int64) - 1  # 1~6 -> 0~5
+    subject = np.loadtxt(DATA_DIR / split / f"subject_{split}.txt", dtype=np.int64)
+    assert X.shape[1] == N_FEATURES and len(X) == len(y) == len(subject)
+    # 원신호와 같은 샘플 순서인지 (정답·대상자 열이 같아야 결과를 나란히 비교할 수 있다)
+    _, y_sig, subj_sig = _load_split(split)
+    assert np.array_equal(y, y_sig) and np.array_equal(subject, subj_sig)
+
+    CACHE_DIR.mkdir(exist_ok=True)
+    np.savez(cache, X=X, y=y, subject=subject)
+    return X, y, subject
+
+
+def feature_names():
+    """features.txt의 561개 이름, "번호 이름" 형식 (번호는 1부터)."""
+    lines = (DATA_DIR / "features.txt").read_text().split("\n")
+    return [ln.strip() for ln in lines if ln.strip()]
+
+
+# 가공 특징 -> 센서 그룹 (12/2). 이름의 앞부분(첫 '-' 또는 '(' 앞)으로 정한다. features_info.txt 기준:
+#   t = 시간 영역, f = FFT, Jerk = 시간 미분, Mag = 3축 크기. fBodyBody*는 UCI 원본 이름 그대로(오타 아님 취급).
+#   body_acc/gravity는 UCI가 total_acc를 0.3Hz 필터로 나눈 것 -> total_acc = body_acc + gravity.
+#   angle 7개는 중력 평균과 다른 신호(가속도·gyro)의 각도라 센서 하나로 나눌 수 없다 -> 조건 ⑤(전부)에만.
+FEATURE_GROUP_PREFIX = {
+    "body_acc": ["tBodyAcc", "tBodyAccJerk", "tBodyAccMag", "tBodyAccJerkMag",
+                 "fBodyAcc", "fBodyAccJerk", "fBodyAccMag", "fBodyBodyAccJerkMag"],          # 290개
+    "body_gyro": ["tBodyGyro", "tBodyGyroJerk", "tBodyGyroMag", "tBodyGyroJerkMag",
+                  "fBodyGyro", "fBodyBodyGyroMag", "fBodyBodyGyroJerkMag"],                   # 211개
+    "gravity": ["tGravityAcc", "tGravityAccMag"],                                            # 53개
+    "angle": ["angle"],                                                                      # 7개
+}
+FEATURE_GROUPS = list(FEATURE_GROUP_PREFIX)
+
+# 실험 2의 조건 ①~⑤와 같은 센서 조합을 가공 특징으로 (원신호 CONDITIONS와 번호가 같다)
+FEATURE_CONDITIONS = {
+    1: ["body_gyro"],                               # ① 회전만
+    2: ["body_acc"],                                # ② 움직임만
+    3: ["body_acc", "gravity"],                     # ③ 움직임 + 중력 (= total_acc)
+    4: ["body_acc", "body_gyro"],                   # ④ 움직임 + 회전
+    5: ["body_acc", "gravity", "body_gyro", "angle"],  # ⑤ 전부 561개
+}
+
+
+def feature_group(name):
+    """특징 이름 -> 센서 그룹. "41 tGravityAcc-mean()-X"처럼 번호가 붙어도 된다."""
+    base = name.split(" ", 1)[-1]
+    base = base.replace("(", "-").split("-", 1)[0]
+    for g, prefixes in FEATURE_GROUP_PREFIX.items():
+        if base in prefixes:
+            return g
+    raise ValueError(f"그룹을 모르는 특징: {name!r} (앞부분 {base!r})")
+
+
+def feature_groups():
+    """561개 특징의 센서 그룹 목록 (features.txt 순서)."""
+    return [feature_group(n) for n in feature_names()]
+
+
+def feature_group_idx(groups):
+    """그룹 이름 목록 -> 특징 번호(0부터, 오름차순). 예: feature_group_idx(["body_gyro"])."""
+    unknown = [g for g in groups if g not in FEATURE_GROUPS]
+    if unknown:
+        raise ValueError(f"모르는 그룹: {unknown}. 가능한 그룹: {FEATURE_GROUPS}")
+    return np.array([j for j, g in enumerate(feature_groups()) if g in groups], dtype=np.int64)
+
+
+def feature_condition_idx(cond):
+    """실험 2 조건 번호(1~5) -> 가공 특징 번호. load_features(..., idx=)에 그대로 넣는다."""
+    if cond not in FEATURE_CONDITIONS:
+        raise ValueError(f"조건은 {sorted(FEATURE_CONDITIONS)} 중 하나: {cond!r}")
+    return feature_group_idx(FEATURE_CONDITIONS[cond])
+
+
+def feature_norm_stats():
+    """학습 16명(VAL_SUBJECTS 제외)의 특징별 평균·표준편차 (561,)."""
+    X, _, subject = _load_feature_split("train")
+    tr = X[~np.isin(subject, VAL_SUBJECTS)].astype(np.float64)
+    std = tr.std(axis=0)
+    std[std == 0] = 1.0  # 상수 특징이 있으면 나누기 0 방지 (UCI에는 없음, 안전장치)
+    return tr.mean(axis=0), std
+
+
+def load_features(split, norm=True, idx=None):
+    """가공 특징. 반환: X (N, 561 또는 len(idx)) float32, y (0~5), subject (1~30).
+
+    idx: 쓸 특징 번호(0부터) 목록. None이면 561개 전부.
+         중요도 순 상위 k개는 data/feature_importance.py의 select_features(k)로 얻는다.
+    정규화 통계는 561개 전체로 구한 뒤 잘라 쓴다 (원신호 채널과 같은 방식).
+    """
+    X, y, subject = _load_feature_split(split)
+    if norm:
+        mean, std = feature_norm_stats()
+        X = ((X - mean) / std).astype(np.float32)
+    if idx is not None:
+        X = X[:, np.asarray(idx, dtype=np.int64)]
+    return X, y, subject
+
+
+def load_features_train_val(norm=True, idx=None):
+    """load_train_val과 같은 사람 단위 분할 (VAL_SUBJECTS 고정)."""
+    X, y, subject = load_features("train", norm, idx)
+    val = np.isin(subject, VAL_SUBJECTS)
+    return (X[~val], y[~val], subject[~val]), (X[val], y[val], subject[val])
+
+
 if __name__ == "__main__":
     mean, std = make_norm_stats()
     print(f"{NORM_PATH.name} 저장 (학습 16명, 검증 {VAL_SUBJECTS} 제외)")
@@ -187,3 +311,12 @@ if __name__ == "__main__":
     for k, chs in CONDITIONS.items():
         X, _, _ = load_signals("train", chs)
         print(f"조건 {k}: {X.shape[1]:>4}차원  {chs}")
+    if (DATA_DIR / "train" / "X_train.txt").exists():
+        (F_tr, _, _), (F_val, _, _) = load_features_train_val()
+        F_te, _, _ = load_features("test")
+        print(f"가공 특징: 학습 {F_tr.shape} / 검증 {F_val.shape} / 테스트 {F_te.shape}, "
+              f"학습 열 평균 |max| {np.abs(F_tr.mean(0)).max():.1e}, 열 표준편차 {F_tr.std(0).min():.3f}~{F_tr.std(0).max():.3f}")
+        groups = feature_groups()
+        print("특징 그룹: " + ", ".join(f"{g} {groups.count(g)}" for g in FEATURE_GROUPS))
+        for k, gs in FEATURE_CONDITIONS.items():
+            print(f"특징 조건 {k}: {len(feature_condition_idx(k)):>4}개  {gs}")
